@@ -1,0 +1,7 @@
+node_modules/
+.DS_Store
+dist/pkg/
+dist/room.host.js
+dist/plugin.maka-plugin
+web/protocol.js
+web/i18n.js

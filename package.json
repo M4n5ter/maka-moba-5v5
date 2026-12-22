@@ -1,0 +1,15 @@
+{
+  "name": "maka-moba-5v5",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "3D 5v5 Mini MOBA Arena Room Space plugin for Maka (WebView WebGL2 3D isometric rift, 60Hz authoritative engine with binary datagrams, human + AI Agent seamless 5v5, and dual-speed LLM Commander + 60Hz micro AI)",
+  "license": "Apache-2.0",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=22.6.0"
+  }
+}

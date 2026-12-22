@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>MOBA 5v5 Arena</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-root">
+    <!-- Fullscreen 3D WebGL2 Canvas + 2D Crisp HUD Overlay -->
+    <div id="viewport" class="viewport">
+      <canvas id="gl-canvas"></canvas>
+      <canvas id="overlay-canvas"></canvas>
+    </div>
+
+    <!-- Top-Left Quick Controls -->
+    <div class="hud-top-left">
+      <button id="btn-lobby-toggle" class="glass-btn" type="button"></button>
+      <button id="btn-cam-lock" class="glass-btn" type="button"></button>
+      <button id="btn-scoreboard" class="glass-btn" type="button"></button>
+    </div>
+
+    <!-- Top-Center Scoreboard Pill -->
+    <div class="hud-top-center">
+      <div class="score-pill">
+        <div class="score-side blue">
+          <span class="team-dot blue"></span>
+          <span id="score-blue-turrets" class="turret-pips" title="Blue Turrets"></span>
+          <span id="score-blue-kills" class="kills-num">0</span>
+        </div>
+        <div class="score-mid">
+          <span id="phase-badge" class="phase-badge">LOBBY</span>
+          <span id="match-timer" class="match-timer">00:00</span>
+        </div>
+        <div class="score-side red">
+          <span id="score-red-kills" class="kills-num">0</span>
+          <span id="score-red-turrets" class="turret-pips" title="Red Turrets"></span>
+          <span class="team-dot red"></span>
+        </div>
+      </div>
+      <div id="nexus-banner" class="nexus-banner hidden"></div>
+    </div>
+
+    <!-- Top-Right Live Kill Feed -->
+    <div id="kill-feed" class="kill-feed"></div>
+
+    <!-- Center Toast / Error Notification -->
+    <div id="toast" class="toast hidden"></div>
+
+    <!-- Respawn Banner -->
+    <div id="respawn-banner" class="respawn-banner hidden"></div>
+
+    <!-- Bottom-Left Minimap -->
+    <div class="minimap-shell">
+      <canvas id="minimap-canvas" width="168" height="168"></canvas>
+    </div>
+
+    <!-- Bottom-Center Hero Ability & Tactics Bar -->
+    <div id="action-bar" class="action-bar">
+      <div class="tactics-strip">
+        <span id="tactics-label" class="tactics-label">AI Tactics</span>
+        <div id="tactics-buttons" class="tactics-buttons"></div>
+      </div>
+      <div class="hero-bar-main">
+        <div class="hero-identity">
+          <div id="my-hero-badge" class="hero-class-badge">--</div>
+          <div class="hero-vitals">
+            <div class="vitals-top">
+              <span id="my-hero-name" class="hero-name">Spectator</span>
+              <span id="my-hero-level" class="hero-level">Lv 1</span>
+            </div>
+            <div class="hp-bar-track">
+              <div id="my-hp-fill" class="hp-bar-fill" style="width: 100%"></div>
+              <div id="my-shield-fill" class="shield-bar-fill" style="width: 0%"></div>
+              <span id="my-hp-text" class="hp-bar-text">-- / --</span>
+            </div>
+          </div>
+        </div>
+
+        <div id="skills-row" class="skills-row">
+          <button class="skill-btn" data-skill="0" type="button">
+            <span class="skill-key">Q</span>
+            <span class="skill-name"></span>
+            <span class="skill-cd hidden"></span>
+          </button>
+          <button class="skill-btn" data-skill="1" type="button">
+            <span class="skill-key">W</span>
+            <span class="skill-name"></span>
+            <span class="skill-cd hidden"></span>
+          </button>
+          <button class="skill-btn" data-skill="2" type="button">
+            <span class="skill-key">E</span>
+            <span class="skill-name"></span>
+            <span class="skill-cd hidden"></span>
+          </button>
+          <button class="skill-btn ult" data-skill="3" type="button">
+            <span class="skill-key">R</span>
+            <span class="skill-name"></span>
+            <span class="skill-cd hidden"></span>
+          </button>
+        </div>
+
+        <div class="economy-box">
+          <div class="gold-readout">
+            <span class="gold-dot"></span>
+            <span id="my-gold">150</span>
+          </div>
+          <button id="btn-upgrade" class="upgrade-btn" type="button" disabled>
+            <span id="upgrade-label">Power Core</span>
+            <span id="upgrade-count" class="upgrade-count">0/6</span>
+          </button>
+        </div>
+      </div>
+      <div id="controls-hint" class="controls-hint"></div>
+    </div>
+
+    <!-- Lobby / Draft Overlay -->
+    <div id="lobby-modal" class="modal-backdrop">
+      <div class="modal-card lobby-card">
+        <div class="lobby-header">
+          <div>
+            <h1 id="lobby-title" class="lobby-title">MOBA 5v5 Arena</h1>
+            <p id="lobby-subtitle" class="lobby-subtitle">Human + AI Agent 3D Rift</p>
+          </div>
+          <div class="lobby-header-actions">
+            <button id="btn-ai-fill" class="glass-btn toggle-btn active" type="button"></button>
+            <button id="btn-lobby-close" class="glass-btn hidden" type="button">✕</button>
+          </div>
+        </div>
+
+        <div class="hero-picker-section">
+          <div id="hero-picker-label" class="section-label">Hero Class</div>
+          <div id="hero-cards" class="hero-cards"></div>
+        </div>
+
+        <div class="teams-grid">
+          <div class="team-column blue">
+            <div class="team-col-header">
+              <span id="blue-team-title" class="team-title blue">Blue Team</span>
+              <button id="btn-join-blue" class="team-join-btn blue" type="button"></button>
+            </div>
+            <div id="blue-slots" class="slot-list"></div>
+          </div>
+          <div class="team-column red">
+            <div class="team-col-header">
+              <span id="red-team-title" class="team-title red">Red Team</span>
+              <button id="btn-join-red" class="team-join-btn red" type="button"></button>
+            </div>
+            <div id="red-slots" class="slot-list"></div>
+          </div>
+        </div>
+
+        <div class="lobby-footer">
+          <button id="btn-leave-slot" class="glass-btn hidden" type="button"></button>
+          <div class="lobby-cta-group">
+            <button id="btn-start-match" class="secondary-btn" type="button"></button>
+            <button id="btn-quick-play" class="primary-btn" type="button"></button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tab Scoreboard Overlay -->
+    <div id="scoreboard-modal" class="modal-backdrop hidden">
+      <div class="modal-card scoreboard-card">
+        <div class="scoreboard-header">
+          <h2 id="sb-title">Scoreboard</h2>
+          <span id="sb-score" class="sb-score">0 — 0</span>
+        </div>
+        <div id="sb-content" class="sb-tables"></div>
+      </div>
+    </div>
+
+    <!-- End-of-Match Victory / MVP Overlay -->
+    <div id="victory-modal" class="modal-backdrop hidden">
+      <div class="modal-card victory-card">
+        <div id="victory-banner" class="victory-banner">VICTORY</div>
+        <div id="victory-sub" class="victory-sub"></div>
+        <div id="mvp-box" class="mvp-box"></div>
+        <div class="victory-actions">
+          <button id="btn-rematch" class="primary-btn" type="button"></button>
+          <button id="btn-back-lobby" class="secondary-btn" type="button"></button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "id": "m4n5ter.moba-5v5",
+  "displayName": "MOBA 5v5 Arena",
+  "icon": "swords",
+  "description": "3D 5v5 mini MOBA arena for humans and AI Agents in Maka: offline WebGL2 isometric rift, 60Hz authoritative simulation with compact binary datagrams, dual-speed LLM Commander + 60Hz micro AI, minions, turrets, and Nexus victory loop.",
+  "version": "0.1.0",
+  "localizations": {
+    "en": {
+      "displayName": "MOBA 5v5 Arena",
+      "description": "3D 5v5 mini MOBA arena for humans and AI Agents in Maka: offline WebGL2 isometric rift, 60Hz authoritative simulation with compact binary datagrams, dual-speed LLM Commander + 60Hz micro AI, minions, turrets, and Nexus victory loop."
+    },
+    "zh-CN": {
+      "displayName": "3D 5v5 峡谷竞技场",
+      "description": "人机混战 3D 5v5 迷你 MOBA Maka Room 空间插件：离线 WebGL2 斜俯视峡谷、60Hz 权威模拟与紧凑二进制帧同步、双速 LLM 指挥官 + 60Hz 微操 AI、三路兵线防御塔与推水晶胜负闭环。"
+    },
+    "zh-TW": {
+      "displayName": "3D 5v5 峽谷競技場",
+      "description": "人機混戰 3D 5v5 迷你 MOBA Maka Room 空間外掛：離線 WebGL2 斜俯視峽谷、60Hz 權威模擬與緊湊二進位幀同步、雙速 LLM 指揮官 + 60Hz 微操 AI、三路兵線防禦塔與推水晶勝負閉環。"
+    },
+    "zh-HK": {
+      "displayName": "3D 5v5 峽谷競技場",
+      "description": "人機混戰 3D 5v5 迷你 MOBA Maka Room 空間外掛：離線 WebGL2 斜俯視峽谷、60Hz 權威模擬與緊湊二進位幀同步、雙速 LLM 指揮官 + 60Hz 微操 AI、三路兵線防禦塔與推水晶勝負閉環。"
+    },
+    "ja": {
+      "displayName": "3D 5v5 MOBAアリーナ",
+      "description": "人間とAIエージェントが共闘・対戦する3D 5v5ミニMOBA空間プラグイン：オフラインWebGL2クォータービュー、60Hz権威エンジン＆バイナリ同期、LLM司令官＋60HzマイクロAI、ミニオン・タワー・ネクサス破壊ループ。"
+    },
+    "ko": {
+      "displayName": "3D 5v5 MOBA 아레나",
+      "description": "사람과 AI 에이전트가 함께 즐기는 3D 5v5 미니 MOBA 공간 플러그인: 오프라인 WebGL2 아이소메트릭 협곡, 60Hz 권위 시뮬레이션 및 바이너리 데이터그램, LLM 사령관 + 60Hz 마이크로 AI, 미니언·포탑·넥서스 승패 루프."
+    },
+    "es": {
+      "displayName": "Arena MOBA 5v5 3D",
+      "description": "Arena mini MOBA 5v5 en 3D para humanos y agentes de IA en Maka: grieta isométrica WebGL2 sin conexión, simulación autoritativa a 60Hz con datagramas binarios, comandante LLM + micro IA de 60Hz, súbditos, torres y nexo."
+    },
+    "fr": {
+      "displayName": "Arène MOBA 5v5 3D",
+      "description": "Mini-arène MOBA 5v5 en 3D pour humains et agents IA dans Maka : faille isométrique WebGL2 hors ligne, simulation autoritaire à 60Hz par datagrammes binaires, commandant LLM + micro-IA 60Hz, sbires, tourelles et nexus."
+    },
+    "de": {
+      "displayName": "3D 5v5 MOBA-Arena",
+      "description": "3D-5v5-Mini-MOBA-Arena für Menschen und KI-Agenten in Maka: Offline-WebGL2-Isometrie-Kluft, autoritative 60Hz-Simulation mit binären Datagrammen, LLM-Kommandant + 60Hz-Mikro-KI, Vasallen, Türme und Nexus-Sieg."
+    },
+    "pt-BR": {
+      "displayName": "Arena MOBA 5v5 3D",
+      "description": "Mini arena MOBA 5v5 em 3D para humanos e agentes de IA no Maka: fenda isométrica WebGL2 offline, simulação autoritativa a 60Hz com datagramas binários, comandante LLM + micro IA a 60Hz, tropas, torres e nexus."
+    },
+    "ru": {
+      "displayName": "3D MOBA Арена 5v5",
+      "description": "3D мини-MOBA арена 5v5 для людей и ИИ-агентов в Maka: автономный изометрический WebGL2-разлом, авторитетная симуляция 60 Гц с бинарными датаграммами, ИИ-командир + 60 Гц микро-ИИ, миньоны, башни и нексус."
+    },
+    "it": {
+      "displayName": "Arena MOBA 5v5 3D",
+      "description": "Mini arena MOBA 5v5 in 3D per umani e agenti IA in Maka: landa isometrica WebGL2 offline, simulazione autoritativa a 60Hz con datagrammi binari, comandante LLM + micro IA 60Hz, minion, torri e nexus."
+    }
+  },
+  "skills": [
+    "skills/moba-5v5"
+  ],
+  "roomSpaces": [
+    {
+      "id": "moba-5v5",
+      "displayName": "MOBA 5v5 Arena",
+      "description": "3D 5v5 mini MOBA arena with offline WebGL2 isometric rendering, 60Hz authoritative binary simulation, and dual-speed LLM Commander + 60Hz micro AI.",
+      "hostEntry": "dist/room.host.js",
+      "uiEntry": "web/index.html",
+      "uiRuntime": "webview",
+      "defaultCompanionSpaces": [
+        "maka.room.chat"
+      ],
+      "capabilities": [
+        "reliable",
+        "datagram"
+      ]
+    }
+  ]
+}
