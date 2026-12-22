@@ -484,7 +484,6 @@ export function createMobaWebApp(options = {}) {
     } else if (f.kind === FEED_KIND_NEXUS) {
       const teamLabel = f.teamIdx === 0 ? msg.blueTeam : msg.redTeam;
       pushFeedBanner(msg.nexusDestroyed.replace('{team}', teamLabel), f.teamIdx === 0 ? 'red' : 'blue');
-      if (bridge) bridge.send({ type: 'observe' });
     }
   }
 
@@ -611,18 +610,26 @@ export function createMobaWebApp(options = {}) {
     const snap = decodeWorldSnapshot(bytes);
     if (!snap) return;
     if (reliableView) {
-      // Drop stale binary frames from an older match or from a finished match after returning to lobby.
+      // Drop stale binary frames from an older match, or non-matching phases once reliable state is lobby/ended.
       if (typeof snap.matchId === 'number' && snap.matchId !== (reliableView.matchId & 0xff)) {
         return;
       }
       if (reliableView.phase === 'lobby' && snap.phase !== 'lobby') {
         return;
       }
+      if (reliableView.phase === 'ended' && snap.phase !== 'ended') {
+        return;
+      }
     }
-    if (worldSnapshot && worldSnapshot.matchId === snap.matchId && snap.tick < worldSnapshot.tick) {
-      return;
+    if (worldSnapshot && worldSnapshot.matchId === snap.matchId) {
+      if (worldSnapshot.phase === 'ended' && snap.phase !== 'ended') {
+        return;
+      }
+      if (snap.tick < worldSnapshot.tick) {
+        return;
+      }
     }
-    const prevPhase = worldSnapshot?.phase;
+    const prevPhase = worldSnapshot?.phase ?? reliableView?.phase;
     worldSnapshot = snap;
     handleFeedFromSnapshot(snap);
     if (prevPhase && prevPhase !== snap.phase && bridge) {

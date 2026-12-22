@@ -291,3 +291,111 @@ test('B3: Returning to lobby clears cached ended binary snapshot and drops delay
 
   app.destroy();
 });
+
+test('Endgame sync: terminal playing->ended tick broadcasts final snapshot, syncs reliable MVP, and ignores delayed playing frames', async () => {
+  const { createMobaWebApp } = await import('../web/app.js');
+
+  let clock = 20000;
+  const runtime = space.createRuntime({
+    roomId: 'room-endgame',
+    spaceId: 'moba-5v5',
+    config: { aiFill: false },
+    now: () => clock,
+  });
+  const human = {
+    seatId: 'end-human',
+    actorId: 'a-end',
+    memberId: 'm-end',
+    displayName: 'Finisher',
+    kind: 'human',
+  };
+  runtime.join(human);
+
+  const bridge = createMockSpaceBridge(runtime, human);
+  const app = createMobaWebApp({
+    bridge,
+    window: null,
+    document: null,
+    renderer: null,
+    disableLoops: true,
+  });
+
+  app.sendAction('join_team', { team: 'blue', heroClass: 'marksman', slotIndex: 0 });
+  app.sendAction('start_match', {});
+  assert.equal(app.getView()?.phase, 'playing');
+
+  // Position hero next to an exposed low-HP Red Nexus so next binaryTick shatters it (playing -> ended)
+  const state = runtime.getState();
+  state.structures[6].hp = 0; // Break Red mid turret -> drops Nexus shield
+  state.structures[4].hp = 40; // Red Nexus at (106, 106)
+  state.heroes[0].x = 98;
+  state.heroes[0].y = 98;
+  state.heroes[0].aimX = 106;
+  state.heroes[0].aimY = 106;
+  state.heroes[0].inputFlags = 1; // INPUT_FLAG_ATTACK
+
+  // Advance authoritative ticks until Nexus shatters during binaryTick
+  let delayedPlayingBytes = null;
+  for (let i = 0; i < 60 && state.phase === 'playing'; i++) {
+    runtime.binaryTick(new Uint8Array(0));
+    if (i === 0 && state.phase === 'playing') {
+      // Capture an earlier in-flight playing frame from the same matchId
+      delayedPlayingBytes = encodeWorldSnapshot({
+        matchId: state.matchId & 0xff,
+        phase: 'playing',
+        winner: null,
+        blueNexusShielded: true,
+        redNexusShielded: false,
+        tick: state.tick,
+        matchTimeSec: state.matchTimeSec,
+        blueKills: 0,
+        redKills: 0,
+        feed: { seq: 0, kind: 0, actorSlot: 255, targetSlot: 255, teamIdx: 0, streak: 0 },
+        structures: [],
+        heroes: [],
+        minions: [],
+        effects: [],
+      });
+    }
+  }
+  assert.equal(state.phase, 'ended');
+
+  // Client sends normal input datagram -> host MUST still emit the terminal ended binary snapshot once,
+  // and WebView MUST auto-observe the authoritative reliable ended state (winner + mvpSlot)!
+  clock = Date.now();
+  app.sendInputDatagram();
+  assert.equal(app.getView()?.phase, 'ended', 'Reliable view must auto-sync to ended after terminal binary tick');
+  assert.equal(app.getView()?.winner, 'blue');
+  assert.equal(app.getView()?.mvpSlot, 0);
+
+  // Subsequent datagram in ended phase must NOT emit redundant broadcasts
+  const extraPackets = runtime.datagram(human.seatId, new Uint8Array(17).fill(0, 1).map((v, i) => (i === 0 ? 1 : v)));
+  assert.equal(extraPackets.length, 0, 'Terminal tick must only broadcast once');
+
+  // A delayed same-match playing binary frame arriving after ended MUST be dropped (never revert victory screen!)
+  assert.ok(delayedPlayingBytes);
+  bridge.sendBinary = () => {};
+  // Inject delayed playing frame directly into onBinary listeners via a fresh bridge hook
+  const msgListeners2 = [];
+  const binListeners2 = [];
+  const bridge2 = {
+    hostContext: { locale: 'en' },
+    ready() {},
+    send() {},
+    sendBinary() {},
+    onMessage(cb) { msgListeners2.push(cb); return () => {}; },
+    onBinary(cb) { binListeners2.push(cb); return () => {}; },
+  };
+  const app2 = createMobaWebApp({ bridge: bridge2, window: null, document: null, renderer: null, disableLoops: true });
+  msgListeners2.forEach((cb) => cb({
+    type: 'snapshot',
+    turn: 'm1:ended',
+    view: { matchId: 1, phase: 'ended', winner: 'blue', mvpSlot: 0, mySlot: 0, myTeam: 'blue', heroes: [], structures: [] },
+  }));
+  binListeners2.forEach((cb) => cb(delayedPlayingBytes));
+  assert.equal(app2.getSnapshot(), null, 'Delayed playing binary frame must be ignored when reliable view is ended');
+  assert.equal(app2.getView()?.phase, 'ended');
+
+  app2.destroy();
+  app.destroy();
+});

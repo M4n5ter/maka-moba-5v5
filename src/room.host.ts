@@ -697,8 +697,9 @@ export const space = defineSpace<MobaState, { aiFill?: boolean }, MobaSeatView>(
         state.lastSimAtMs = now;
       }
     }
-    // Coalesce broadcasts to at most one world snapshot per simulation tick across all clients.
-    if (state.phase === 'playing' && state.tick !== state.lastBroadcastTick) {
+    // Coalesce broadcasts to at most one world snapshot per simulation tick across all clients,
+    // including the terminal tick where a Nexus shatters (playing -> ended).
+    if ((state.phase === 'playing' || state.phase === 'ended') && state.tick !== state.lastBroadcastTick) {
       state.lastBroadcastTick = state.tick;
       ctx.sendDatagram('all', encodeWorldSnapshotFromState(state));
     }
