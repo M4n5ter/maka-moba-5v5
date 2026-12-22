@@ -479,11 +479,12 @@ export class SpaceHostRuntime<State = unknown, Config = Record<string, unknown>,
         currentTurn,
       });
     }
+    const validatedParams: Record<string, unknown> = isPlainRecord(params) ? cloneBoundary(params) : {};
 
     const { ctx, events, datagrams } = this.createContext();
     let outcome: SpaceActionOutcome | void;
     try {
-      outcome = handler.handle(this.state, { ...seat, isSelf: true }, cloneBoundary(params), ctx);
+      outcome = handler.handle(this.state, { ...seat, isSelf: true }, validatedParams, ctx);
     } catch (error) {
       return empty({
         type: 'action_result',
@@ -696,7 +697,11 @@ export const space = defineSpace<MobaState, { aiFill?: boolean }, MobaSeatView>(
         state.lastSimAtMs = now;
       }
     }
-    ctx.sendDatagram('all', encodeWorldSnapshotFromState(state));
+    // Coalesce broadcasts to at most one world snapshot per simulation tick across all clients.
+    if (state.phase === 'playing' && state.tick !== state.lastBroadcastTick) {
+      state.lastBroadcastTick = state.tick;
+      ctx.sendDatagram('all', encodeWorldSnapshotFromState(state));
+    }
   },
   agent: {
     wakeupOn: ['match_started', 'turret_destroyed', 'match_ended'],

@@ -76,3 +76,44 @@ test('Dual-speed AI: LLM Commander set_tactic drives isolated 60Hz Policy VM mic
   assert.equal(blueCmd.moveX, 8);
   assert.equal(blueCmd.moveY, 8);
 });
+
+test('Auto 5v5 AI advances down all 3 lanes into real combat (no spawn oscillation)', () => {
+  const initRes = space.__makaHostCall('init', { roomId: 'r-auto-5v5', spaceId: 'moba-5v5', config: { aiFill: true } });
+  space.__makaSetPolicyParams(initRes.policyParams);
+
+  const spec = {
+    seatId: 'spectator-1',
+    actorId: 'a-spec',
+    memberId: 'm-spec',
+    displayName: 'Spectator',
+    kind: 'human',
+  };
+  space.__makaHostCall('join', { seat: spec });
+  const started = space.__makaHostCall('act', { seatId: spec.seatId, action: 'start_match', params: {} });
+  assert.equal(started.reply.ok, true);
+  space.__makaSetPolicyParams(started.policyParams);
+
+  let actionBytes = new Uint8Array(0);
+  // Simulate 60 seconds of 5v5 autonomous AI combat (3,600 ticks @ 60Hz)
+  for (let i = 0; i < 3600; i++) {
+    const obsBytes = space.__makaBinaryTick(actionBytes);
+    actionBytes = space.__makaPolicyTick(obsBytes);
+  }
+
+  const snap = space.__makaHostCall('observe', { seatId: spec.seatId });
+  const heroes = snap.view.heroes;
+  const totalHeroDamage = heroes.reduce((acc, h) => acc + h.heroDamage, 0);
+  const totalTowerDamage = heroes.reduce((acc, h) => acc + h.towerDamage, 0);
+  const totalCs = heroes.reduce((acc, h) => acc + h.cs, 0);
+  const totalKills = snap.view.blueKills + snap.view.redKills;
+  const blueAdvanced = heroes.slice(0, 5).some((h) => Math.hypot(h.x - 8, h.y - 8) > 35);
+  const redAdvanced = heroes.slice(5, 10).some((h) => Math.hypot(h.x - 112, h.y - 112) > 35);
+
+  assert.ok(blueAdvanced || totalKills > 0, 'Blue AI heroes must push out of spawn into lanes');
+  assert.ok(redAdvanced || totalKills > 0, 'Red AI heroes must push out of spawn into lanes');
+  assert.ok(totalHeroDamage > 500, `Expected real lane combat hero damage (>500), got ${totalHeroDamage}`);
+  assert.ok(
+    totalKills > 0 || totalTowerDamage > 0 || totalCs > 0,
+    `Expected kills, turret damage, or CS after 60s 5v5 (kills=${totalKills}, towerDmg=${totalTowerDamage}, cs=${totalCs})`,
+  );
+});

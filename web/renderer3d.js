@@ -396,7 +396,7 @@ export class MobaRenderer3D {
 
     this.width = 1280;
     this.height = 720;
-    this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
 
     this.camX = 60;
     this.camZ = 60;
@@ -481,7 +481,7 @@ export class MobaRenderer3D {
   resize(width, height) {
     this.width = Math.max(1, Math.floor(width));
     this.height = Math.max(1, Math.floor(height));
-    this.dpr = Math.min(2, window.devicePixelRatio || 1);
+    this.dpr = Math.min(2, (typeof window !== 'undefined' && window.devicePixelRatio) || 1);
     if (this.glCanvas) {
       this.glCanvas.width = Math.floor(this.width * this.dpr);
       this.glCanvas.height = Math.floor(this.height * this.dpr);

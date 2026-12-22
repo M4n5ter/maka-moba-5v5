@@ -101,6 +101,7 @@ export interface SnapshotFeedHeader {
 }
 
 export interface WorldSnapshotPacket {
+  matchId?: number;
   phase: 'lobby' | 'playing' | 'ended';
   winner: 'blue' | 'red' | null;
   blueNexusShielded: boolean;
@@ -236,7 +237,7 @@ export function encodeWorldSnapshot(snap: WorldSnapshotPacket): Uint8Array {
   buf[14] = (snap.feed.kind & 0x0f) | ((snap.feed.teamIdx & 0x01) << 4) | ((snap.feed.streak & 0x07) << 5);
   buf[15] = clampU8(snap.feed.actorSlot);
   buf[16] = clampU8(snap.feed.targetSlot);
-  buf[17] = 0;
+  buf[17] = (snap.matchId ?? 1) & 0xff;
 
   let off = 18;
   for (let i = 0; i < structCount; i++) {
@@ -338,6 +339,7 @@ export function decodeWorldSnapshot(bytes: Uint8Array): WorldSnapshotPacket | nu
     actorSlot: bytes[15],
     targetSlot: bytes[16],
   };
+  const matchId = bytes[17];
 
   let off = 18;
   if (off + structCount * 4 + heroCount * 26 + 2 > bytes.byteLength) return null;
@@ -425,6 +427,7 @@ export function decodeWorldSnapshot(bytes: Uint8Array): WorldSnapshotPacket | nu
   }
 
   return {
+    matchId,
     phase,
     winner,
     blueNexusShielded,

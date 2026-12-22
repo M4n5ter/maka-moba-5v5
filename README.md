@@ -9,9 +9,10 @@ Wave 2 community Room Space plugin for [Maka](https://github.com/apache/maka): a
 - **Human + AI Frictionless 5v5**: Auto-fill empty slots with 60Hz bots, hot-swap into any bot slot mid-match, idempotent `join_team` / `onJoin`, and full 12-locale i18n.
 
 ## Controls
-- **Move**: `WASD` / `Arrow Keys` or **Right-Click** on the 3D ground / minimap
+- **Control Modes (Toggle with `M` or HUD button — zero keybind conflict)**:
+  - **WASD Mode (Default)**: `WASD` / `Arrow Keys` / **Right-Click** to move · `1 / 2 / 3 / 4` for Skills
+  - **Classic MOBA Mode**: **Right-Click** / `Arrow Keys` to move · `Q / W / E / R` for Skills
 - **Attack**: **Left-Click** (or auto-attacks enemies in range)
-- **Skills**: `Q / W / E / R` (or `1 / 2 / 3 / 4`, `F` alias for W while using WASD)
 - **Upgrade Power Core (300g)**: `B` or HUD button
 - **Scoreboard**: Hold `Tab` · **Camera Lock**: `Y` · **Center Cam**: `Space` · **Zoom**: Mouse Wheel
 

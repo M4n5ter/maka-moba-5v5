@@ -5,6 +5,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { space } from '../src/room.host.ts';
+import { encodeClientInput, INPUT_FLAG_SYNC } from '../src/engine/datagram.ts';
 import { computePackageDigest } from '../scripts/build.mjs';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
@@ -125,4 +126,63 @@ test('Build script produces valid offline WebView assets, runnable dist/room.hos
   const packedManifest = JSON.parse(Buffer.from(manifestEntry.content, 'base64').toString('utf8'));
   assert.equal(packedManifest.roomSpaces[0].uiRuntime, 'webview');
   assert.equal(packedManifest.roomSpaces[0].uiEntry, 'web/index.html');
+});
+
+test('Host coalesces datagram world broadcasts to at most one per simulation tick across 10 clients', () => {
+  let clock = 50000;
+  const runtime = space.createRuntime({
+    roomId: 'room-coalesce',
+    spaceId: 'moba-5v5',
+    config: { aiFill: false },
+    now: () => clock,
+  });
+
+  const seats = Array.from({ length: 10 }, (_, idx) => ({
+    seatId: `seat-${idx}`,
+    actorId: `act-${idx}`,
+    memberId: `mem-${idx}`,
+    displayName: `Player${idx}`,
+    kind: 'human',
+  }));
+  for (let i = 0; i < seats.length; i++) {
+    runtime.join(seats[i]);
+    runtime.act(seats[i].seatId, {
+      action: 'join_team',
+      params: { team: i < 5 ? 'blue' : 'red', slotIndex: i },
+    });
+  }
+  runtime.act(seats[0].seatId, { action: 'start_match', params: {} });
+
+  // Advance one 60Hz tick via binaryTick
+  runtime.binaryTick(new Uint8Array(0));
+  clock = Date.now(); // Keep elapsed < 40ms so onDatagram does not trigger fallback step
+
+  const inputBytes = encodeClientInput({
+    seq: 1,
+    moveDirX: 0.7,
+    moveDirY: 0.7,
+    moveTargetX: null,
+    moveTargetY: null,
+    aimX: 60,
+    aimY: 60,
+    flags: INPUT_FLAG_SYNC,
+  });
+
+  // All 10 clients send inputs during the same simulation tick -> only 1 broadcast total!
+  let broadcastsThisTick = 0;
+  for (const s of seats) {
+    const out = runtime.datagram(s.seatId, inputBytes);
+    broadcastsThisTick += out.length;
+  }
+  assert.equal(broadcastsThisTick, 1, '10 inputs in the same tick must coalesce into exactly 1 broadcast');
+
+  // Next simulation tick advances -> next client datagram emits 1 new broadcast
+  runtime.binaryTick(new Uint8Array(0));
+  clock = Date.now();
+  let nextTickBroadcasts = 0;
+  for (const s of seats) {
+    const out = runtime.datagram(s.seatId, inputBytes);
+    nextTickBroadcasts += out.length;
+  }
+  assert.equal(nextTickBroadcasts, 1, 'Advancing 1 tick should emit exactly 1 coalesced broadcast');
 });

@@ -52,6 +52,7 @@ export function createMobaWebApp(options = {}) {
   let worldSnapshot = null;
   let selectedHeroClass = 'marksman';
   let activeTactic = 'auto';
+  let controlMode = options.controlMode === 'moba' ? 'moba' : 'wasd'; // 'wasd' (WASD+1-4) | 'moba' (RMB+QWER)
   let lobbyOpen = true;
   let camLocked = true;
   let camZoom = 46;
@@ -153,13 +154,21 @@ export function createMobaWebApp(options = {}) {
     setText('btn-scoreboard', msg.scoreboard);
     setText('tactics-label', msg.tacticsTitle);
     setText('upgrade-label', `${msg.upgradePower} (${msg.upgradeCost})`);
-    setText('controls-hint', msg.controlsHint);
+    setText('controls-hint', controlMode === 'moba' ? msg.controlsHintMoba : msg.controlsHint);
     setText('sb-title', msg.scoreboard);
 
     const btnLobby = $('btn-lobby-toggle');
     if (btnLobby) btnLobby.textContent = msg.lobby;
+    const btnMode = $('btn-control-mode');
+    if (btnMode) btnMode.textContent = controlMode === 'moba' ? msg.modeMoba : msg.modeWasd;
     const btnCam = $('btn-cam-lock');
     if (btnCam) btnCam.textContent = camLocked ? msg.camLock : msg.camFree;
+
+    const keyLabels = controlMode === 'moba' ? ['Q', 'W', 'E', 'R'] : ['1', '2', '3', '4'];
+    doc.querySelectorAll('.skill-btn').forEach((btn, idx) => {
+      const keyEl = btn.querySelector('.skill-key');
+      if (keyEl) keyEl.textContent = keyLabels[idx] ?? '';
+    });
 
     renderHeroCards();
     renderTacticButtons();
@@ -483,15 +492,22 @@ export function createMobaWebApp(options = {}) {
     if (!bridge || !reliableView || reliableView.phase !== 'playing') return;
     let dx = 0;
     let dy = 0;
-    // Screen-aligned WASD rotated 45 deg for isometric camera (Blue bottom-left -> Red top-right)
-    const up = keysHeld.has('KeyW') || keysHeld.has('ArrowUp');
-    const down = keysHeld.has('KeyS') || keysHeld.has('ArrowDown');
-    const left = keysHeld.has('KeyA') || keysHeld.has('ArrowLeft');
-    const right = keysHeld.has('KeyD') || keysHeld.has('ArrowRight');
+    // Camera looks along (+X, +Z) with screen-right = (-X, +Z) in right-handed WebGL space.
+    // In 'wasd' mode both WASD and Arrow keys move; in 'moba' mode only Arrow keys & RMB move (Q/W/E/R cast skills).
+    const useWasd = controlMode === 'wasd';
+    const up = (useWasd && keysHeld.has('KeyW')) || keysHeld.has('ArrowUp');
+    const down = (useWasd && keysHeld.has('KeyS')) || keysHeld.has('ArrowDown');
+    const left = (useWasd && keysHeld.has('KeyA')) || keysHeld.has('ArrowLeft');
+    const right = (useWasd && keysHeld.has('KeyD')) || keysHeld.has('ArrowRight');
     if (up) { dx += 0.707; dy += 0.707; }
     if (down) { dx -= 0.707; dy -= 0.707; }
-    if (right) { dx += 0.707; dy -= 0.707; }
-    if (left) { dx -= 0.707; dy += 0.707; }
+    if (right) { dx -= 0.707; dy += 0.707; }
+    if (left) { dx += 0.707; dy -= 0.707; }
+    const len = Math.hypot(dx, dy);
+    if (len > 1) {
+      dx /= len;
+      dy /= len;
+    }
 
     let flags = pendingSkillFlags | INPUT_FLAG_SYNC;
     if (attackHeld) flags |= INPUT_FLAG_ATTACK;
@@ -527,8 +543,24 @@ export function createMobaWebApp(options = {}) {
     }
     if (message.type === 'snapshot') {
       const prevPhase = reliableView?.phase;
+      const prevMatchId = reliableView?.matchId;
       reliableView = message.view;
       currentTurn = message.turn ?? '';
+
+      // Evict stale binary snapshot whenever phase or matchId transitions (prevents ended->lobby lockup).
+      if (
+        reliableView?.phase === 'lobby' ||
+        prevPhase !== reliableView?.phase ||
+        prevMatchId !== reliableView?.matchId
+      ) {
+        worldSnapshot = null;
+        if (reliableView?.phase === 'lobby' || prevMatchId !== reliableView?.matchId) {
+          lastSeenFeedSeq = 0;
+          moveTarget = null;
+          pendingSkillFlags = 0;
+        }
+      }
+
       if (prevPhase !== 'playing' && reliableView?.phase === 'playing') {
         lobbyOpen = false;
         const mine = getMyHeroLive();
@@ -578,6 +610,18 @@ export function createMobaWebApp(options = {}) {
   function onHostBinary(bytes) {
     const snap = decodeWorldSnapshot(bytes);
     if (!snap) return;
+    if (reliableView) {
+      // Drop stale binary frames from an older match or from a finished match after returning to lobby.
+      if (typeof snap.matchId === 'number' && snap.matchId !== (reliableView.matchId & 0xff)) {
+        return;
+      }
+      if (reliableView.phase === 'lobby' && snap.phase !== 'lobby') {
+        return;
+      }
+    }
+    if (worldSnapshot && worldSnapshot.matchId === snap.matchId && snap.tick < worldSnapshot.tick) {
+      return;
+    }
     const prevPhase = worldSnapshot?.phase;
     worldSnapshot = snap;
     handleFeedFromSnapshot(snap);
@@ -585,6 +629,11 @@ export function createMobaWebApp(options = {}) {
       bridge.send({ type: 'observe' });
     }
     renderAllUI();
+  }
+
+  function setControlMode(nextMode) {
+    controlMode = nextMode === 'moba' ? 'moba' : 'wasd';
+    applyStaticStrings();
   }
 
   function castSkillIndex(idx) {
@@ -632,6 +681,9 @@ export function createMobaWebApp(options = {}) {
     $('btn-lobby-close')?.addEventListener('click', () => {
       lobbyOpen = false;
       renderAllUI();
+    });
+    $('btn-control-mode')?.addEventListener('click', () => {
+      setControlMode(controlMode === 'wasd' ? 'moba' : 'wasd');
     });
     $('btn-cam-lock')?.addEventListener('click', () => {
       camLocked = !camLocked;
@@ -720,11 +772,23 @@ export function createMobaWebApp(options = {}) {
       }
       if (ev.repeat) return;
       keysHeld.add(ev.code);
-      if (ev.code === 'KeyQ' || ev.code === 'Digit1') castSkillIndex(0);
-      else if (ev.code === 'Digit2' || ev.code === 'KeyF' || (ev.code === 'KeyW' && (ev.shiftKey || moveTarget !== null))) castSkillIndex(1);
-      else if (ev.code === 'KeyE' || ev.code === 'Digit3') castSkillIndex(2);
-      else if (ev.code === 'KeyR' || ev.code === 'Digit4') castSkillIndex(3);
-      else if (ev.code === 'KeyB') sendAction('buy_upgrade', {});
+      if (ev.code === 'KeyM') {
+        setControlMode(controlMode === 'wasd' ? 'moba' : 'wasd');
+        return;
+      }
+      if (controlMode === 'moba') {
+        if (ev.code === 'KeyQ' || ev.code === 'Digit1') castSkillIndex(0);
+        else if (ev.code === 'KeyW' || ev.code === 'Digit2') castSkillIndex(1);
+        else if (ev.code === 'KeyE' || ev.code === 'Digit3') castSkillIndex(2);
+        else if (ev.code === 'KeyR' || ev.code === 'Digit4') castSkillIndex(3);
+      } else {
+        // WASD mode: W/A/S/D strictly move (zero conflict with skills); 1/2/3/4 cast skills.
+        if (ev.code === 'Digit1') castSkillIndex(0);
+        else if (ev.code === 'Digit2') castSkillIndex(1);
+        else if (ev.code === 'Digit3') castSkillIndex(2);
+        else if (ev.code === 'Digit4') castSkillIndex(3);
+      }
+      if (ev.code === 'KeyB') sendAction('buy_upgrade', {});
       else if (ev.code === 'KeyY') {
         camLocked = !camLocked;
         const btn = $('btn-cam-lock');
@@ -803,6 +867,8 @@ export function createMobaWebApp(options = {}) {
 
   return {
     getLocale: () => locale,
+    getControlMode: () => controlMode,
+    setControlMode,
     getView: () => reliableView,
     getSnapshot: () => worldSnapshot,
     sendAction,

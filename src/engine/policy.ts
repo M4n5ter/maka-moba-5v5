@@ -42,16 +42,32 @@ interface PolicyRuntimeParams {
 function getLaneTarget(team: 'blue' | 'red', lane: LaneId, heroX: number, heroY: number): { x: number; y: number } {
   const wps = LANE_WAYPOINTS[lane];
   const ordered = team === 'blue' ? wps : [...wps].reverse();
-  let bestIdx = 0;
-  let bestDist = Infinity;
-  for (let i = 0; i < ordered.length; i++) {
-    const d = dist(heroX, heroY, ordered[i].x, ordered[i].y);
-    if (d < bestDist) {
-      bestDist = d;
-      bestIdx = i;
+  // Project hero onto each directed lane segment so heroes always advance forward
+  // along their lane and never oscillate back toward behind/distant waypoints.
+  let bestSeg = 0;
+  let bestT = 0;
+  let bestDistSq = Infinity;
+  for (let i = 0; i < ordered.length - 1; i++) {
+    const a = ordered[i];
+    const b = ordered[i + 1];
+    const abx = b.x - a.x;
+    const aby = b.y - a.y;
+    const abLenSq = abx * abx + aby * aby;
+    const t = abLenSq > 1e-6
+      ? Math.max(0, Math.min(1, ((heroX - a.x) * abx + (heroY - a.y) * aby) / abLenSq))
+      : 0;
+    const px = a.x + abx * t;
+    const py = a.y + aby * t;
+    const dSq = (heroX - px) * (heroX - px) + (heroY - py) * (heroY - py);
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      bestSeg = i;
+      bestT = t;
     }
   }
-  const targetIdx = Math.min(ordered.length - 1, bestIdx + (bestDist < 10 ? 1 : 0));
+  const targetIdx = bestT > 0.82
+    ? Math.min(ordered.length - 1, bestSeg + 2)
+    : Math.min(ordered.length - 1, bestSeg + 1);
   return ordered[targetIdx];
 }
 

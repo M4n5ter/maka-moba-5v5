@@ -4,6 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { space } from '../src/room.host.ts';
+import {
+  INPUT_FLAG_SKILL_W,
+  decodeClientInput,
+  encodeWorldSnapshot,
+} from '../src/engine/datagram.ts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 
@@ -127,6 +132,162 @@ test('WebView app.js integrates end-to-end with window.SpaceBridge (reliable, 60
   const snapAfterCast = app.getSnapshot();
   const mySlot = app.getView().mySlot;
   assert.ok(snapAfterCast.heroes[mySlot].cooldowns[0] > 0, 'Casting Q over SpaceBridge.sendBinary must trigger cooldown');
+
+  app.destroy();
+});
+
+test('B2: Isometric WASD aligns with 3D camera screen axes (D->right, A->left, W->up, S->down) and W has zero skill conflict', async () => {
+  const { createMobaWebApp } = await import('../web/app.js');
+  const { MobaRenderer3D } = await import('../web/renderer3d.js');
+
+  const renderer = new MobaRenderer3D(null, null, null);
+  renderer.resize(1280, 720);
+  renderer.updateCamera(60, 60, 46, true);
+  const center = renderer.worldToScreen(60, 0, 60);
+
+  const listeners = new Map();
+  const fakeWin = {
+    innerWidth: 1280,
+    innerHeight: 720,
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    emit(type, ev) {
+      for (const fn of listeners.get(type) ?? []) fn(ev);
+    },
+  };
+  const fakeDoc = {
+    getElementById: () => null,
+    querySelectorAll: () => [],
+  };
+
+  const sentInputs = [];
+  const msgListeners = [];
+  const fakeBridge = {
+    hostContext: { locale: 'en' },
+    ready() {},
+    send() {},
+    sendBinary(bytes) { sentInputs.push(decodeClientInput(bytes)); },
+    onMessage(cb) { msgListeners.push(cb); return () => {}; },
+    onBinary() { return () => {}; },
+  };
+
+  const app = createMobaWebApp({
+    bridge: fakeBridge,
+    window: fakeWin,
+    document: fakeDoc,
+    renderer: null,
+    disableLoops: true,
+  });
+  msgListeners.forEach((cb) => cb({
+    type: 'snapshot',
+    turn: 'm1:playing',
+    view: { matchId: 1, phase: 'playing', mySlot: 0, myTeam: 'blue', heroes: [], structures: [] },
+  }));
+
+  // Helper to press a key, flush input if keydown did not already send one, and release key
+  const sampleKey = (code) => {
+    sentInputs.length = 0;
+    fakeWin.emit('keydown', { code, repeat: false, shiftKey: false, preventDefault() {} });
+    if (sentInputs.length === 0) app.sendInputDatagram();
+    fakeWin.emit('keyup', { code });
+    return sentInputs[0];
+  };
+
+  // WASD mode (default): verify all 4 cardinal screen directions via real 3D projection!
+  assert.equal(app.getControlMode(), 'wasd');
+  const rightIn = sampleKey('KeyD');
+  const rightScr = renderer.worldToScreen(60 + rightIn.moveDirX * 5, 0, 60 + rightIn.moveDirY * 5);
+  assert.ok(rightScr.x > center.x + 10, `KeyD must move screen-right (${rightScr.x} vs ${center.x})`);
+
+  const leftIn = sampleKey('KeyA');
+  const leftScr = renderer.worldToScreen(60 + leftIn.moveDirX * 5, 0, 60 + leftIn.moveDirY * 5);
+  assert.ok(leftScr.x < center.x - 10, `KeyA must move screen-left (${leftScr.x} vs ${center.x})`);
+
+  const upIn = sampleKey('KeyW');
+  const upScr = renderer.worldToScreen(60 + upIn.moveDirX * 5, 0, 60 + upIn.moveDirY * 5);
+  assert.ok(upScr.y < center.y - 10, `KeyW must move screen-up (${upScr.y} vs ${center.y})`);
+  assert.equal(upIn.flags & INPUT_FLAG_SKILL_W, 0, 'KeyW in WASD mode must NEVER misfire skill W');
+
+  const downIn = sampleKey('KeyS');
+  const downScr = renderer.worldToScreen(60 + downIn.moveDirX * 5, 0, 60 + downIn.moveDirY * 5);
+  assert.ok(downScr.y > center.y + 10, `KeyS must move screen-down (${downScr.y} vs ${center.y})`);
+
+  // Digit2 casts skill W cleanly in WASD mode
+  const d2 = sampleKey('Digit2');
+  assert.notEqual(d2.flags & INPUT_FLAG_SKILL_W, 0, 'Digit2 must cast skill W in WASD mode');
+
+  // Switch to Classic MOBA mode (M key): KeyW casts skill W and does NOT move!
+  fakeWin.emit('keydown', { code: 'KeyM', repeat: false, shiftKey: false, preventDefault() {} });
+  assert.equal(app.getControlMode(), 'moba');
+  const mobaW = sampleKey('KeyW');
+  assert.notEqual(mobaW.flags & INPUT_FLAG_SKILL_W, 0, 'KeyW must cast skill W in MOBA mode');
+  assert.equal(mobaW.moveDirX, 0);
+  assert.equal(mobaW.moveDirY, 0);
+
+  app.destroy();
+});
+
+test('B3: Returning to lobby clears cached ended binary snapshot and drops delayed stale-match datagrams', async () => {
+  const { createMobaWebApp } = await import('../web/app.js');
+
+  const msgListeners = [];
+  const binListeners = [];
+  const fakeBridge = {
+    hostContext: { locale: 'en' },
+    ready() {},
+    send() {},
+    sendBinary() {},
+    onMessage(cb) { msgListeners.push(cb); return () => {}; },
+    onBinary(cb) { binListeners.push(cb); return () => {}; },
+  };
+
+  const app = createMobaWebApp({
+    bridge: fakeBridge,
+    window: null,
+    document: null,
+    renderer: null,
+    disableLoops: true,
+  });
+
+  // Match 1 ends and WebView has cached the ended binary snapshot
+  msgListeners.forEach((cb) => cb({
+    type: 'snapshot',
+    turn: 'm1:ended',
+    view: { matchId: 1, phase: 'ended', winner: 'blue', mySlot: 0, myTeam: 'blue', heroes: [], structures: [] },
+  }));
+  const endedBinary = encodeWorldSnapshot({
+    matchId: 1,
+    phase: 'ended',
+    winner: 'blue',
+    blueNexusShielded: true,
+    redNexusShielded: false,
+    tick: 900,
+    matchTimeSec: 15,
+    blueKills: 5,
+    redKills: 2,
+    feed: { seq: 1, kind: 0, actorSlot: 255, targetSlot: 255, teamIdx: 0, streak: 0 },
+    structures: [],
+    heroes: [],
+    minions: [],
+    effects: [],
+  });
+  binListeners.forEach((cb) => cb(endedBinary));
+  assert.equal(app.getSnapshot()?.phase, 'ended');
+
+  // Reliable reset_match snapshot arrives for matchId 2 lobby, while reset datagram is dropped!
+  msgListeners.forEach((cb) => cb({
+    type: 'snapshot',
+    turn: 'm2:lobby',
+    view: { matchId: 2, phase: 'lobby', winner: null, mySlot: 0, myTeam: 'blue', heroes: [], structures: [] },
+  }));
+  assert.equal(app.getView()?.phase, 'lobby');
+  assert.equal(app.getSnapshot(), null, 'Stale ended binary snapshot must be cleared immediately on return to lobby');
+
+  // Even if a delayed stale binary datagram from match 1 arrives later, it MUST be ignored!
+  binListeners.forEach((cb) => cb(endedBinary));
+  assert.equal(app.getSnapshot(), null, 'Delayed stale-match binary frame must not overwrite lobby state');
 
   app.destroy();
 });

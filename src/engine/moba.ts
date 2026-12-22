@@ -193,6 +193,7 @@ export interface MobaState {
   nextWaveAtSec: number;
   nextEntityId: number;
   lastSimAtMs: number;
+  lastBroadcastTick: number;
   blueKills: number;
   redKills: number;
   feedSeq: number;
@@ -384,6 +385,7 @@ export function createInitialMobaState(config?: { aiFill?: boolean }): MobaState
     nextWaveAtSec: 0.5,
     nextEntityId: 1,
     lastSimAtMs: 0,
+    lastBroadcastTick: -1,
     blueKills: 0,
     redKills: 0,
     feedSeq: 0,
@@ -667,6 +669,7 @@ export function startMatch(state: MobaState, nowMs = Date.now()): { ok: true } |
   state.matchTimeSec = 0;
   state.nextWaveAtSec = 0.5;
   state.lastSimAtMs = nowMs;
+  state.lastBroadcastTick = -1;
   state.blueKills = 0;
   state.redKills = 0;
   state.feedLog = [];
@@ -702,6 +705,7 @@ export function resetMatch(state: MobaState): void {
   state.tick = 0;
   state.matchTimeSec = 0;
   state.nextWaveAtSec = 0.5;
+  state.lastBroadcastTick = -1;
   state.blueKills = 0;
   state.redKills = 0;
   state.feedLog = [];
@@ -1853,6 +1857,7 @@ export function stepSimulation(state: MobaState, dt = FIXED_DT): void {
 
 export function buildWorldSnapshot(state: MobaState): WorldSnapshotPacket {
   return {
+    matchId: state.matchId & 0xff,
     phase: state.phase,
     winner: state.winner,
     blueNexusShielded: isNexusShielded(state, 'blue'),
