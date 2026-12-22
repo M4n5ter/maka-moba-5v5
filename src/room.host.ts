@@ -702,6 +702,10 @@ export const space = defineSpace<MobaState, { aiFill?: boolean }, MobaSeatView>(
     if ((state.phase === 'playing' || state.phase === 'ended') && state.tick !== state.lastBroadcastTick) {
       state.lastBroadcastTick = state.tick;
       ctx.sendDatagram('all', encodeWorldSnapshotFromState(state));
+    } else if (state.phase === 'ended') {
+      // Unicast recovery: if a seat still sends inputs after match end, its terminal datagram
+      // was dropped — reply directly to that seat without broadcasting to the whole room.
+      ctx.sendDatagram([seat.seatId], encodeWorldSnapshotFromState(state));
     }
   },
   agent: {

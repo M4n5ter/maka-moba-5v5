@@ -368,9 +368,10 @@ test('Endgame sync: terminal playing->ended tick broadcasts final snapshot, sync
   assert.equal(app.getView()?.winner, 'blue');
   assert.equal(app.getView()?.mvpSlot, 0);
 
-  // Subsequent datagram in ended phase must NOT emit redundant broadcasts
+  // Subsequent input in ended phase unicasts ONLY to that seat (never room-wide 'all') for loss recovery
   const extraPackets = runtime.datagram(human.seatId, new Uint8Array(17).fill(0, 1).map((v, i) => (i === 0 ? 1 : v)));
-  assert.equal(extraPackets.length, 0, 'Terminal tick must only broadcast once');
+  assert.equal(extraPackets.length, 1);
+  assert.deepEqual(extraPackets[0].recipients, [human.seatId]);
 
   // A delayed same-match playing binary frame arriving after ended MUST be dropped (never revert victory screen!)
   assert.ok(delayedPlayingBytes);
@@ -397,5 +398,98 @@ test('Endgame sync: terminal playing->ended tick broadcasts final snapshot, sync
   assert.equal(app2.getView()?.phase, 'ended');
 
   app2.destroy();
+  app.destroy();
+});
+
+test('Endgame loss recovery: dropping first terminal datagram recovers immediately on next client input via unicast', async () => {
+  const { createMobaWebApp } = await import('../web/app.js');
+
+  let clock = 30000;
+  const runtime = space.createRuntime({
+    roomId: 'room-endgame-loss',
+    spaceId: 'moba-5v5',
+    config: { aiFill: false },
+    now: () => clock,
+  });
+  const human = {
+    seatId: 'loss-human',
+    actorId: 'a-loss',
+    memberId: 'm-loss',
+    displayName: 'PacketLossPlayer',
+    kind: 'human',
+  };
+  const bystander = {
+    seatId: 'bystander',
+    actorId: 'a-by',
+    memberId: 'm-by',
+    displayName: 'Bystander',
+    kind: 'human',
+  };
+  runtime.join(human);
+  runtime.join(bystander);
+
+  // Wrap mock bridge so we can simulate dropping the very first terminal datagram
+  const msgListeners = [];
+  const binListeners = [];
+  let dropNextEndedDatagram = true;
+  let lastRecipients = null;
+  const bridge = {
+    hostContext: { locale: 'en' },
+    ready() {},
+    send(payload) {
+      if (payload.type === 'ready' || payload.type === 'observe') {
+        const snap = runtime.observe(human.seatId);
+        if (snap) msgListeners.forEach((cb) => cb(snap));
+      } else if (payload.type === 'action') {
+        const res = runtime.act(human.seatId, payload);
+        msgListeners.forEach((cb) => cb(res.reply));
+        const snap = res.snapshots.get(human.seatId);
+        if (snap) msgListeners.forEach((cb) => cb(snap));
+      }
+    },
+    sendBinary(bytes) {
+      const packets = runtime.datagram(human.seatId, bytes);
+      for (const pkt of packets) {
+        lastRecipients = pkt.recipients;
+        if (dropNextEndedDatagram && runtime.getState().phase === 'ended') {
+          dropNextEndedDatagram = false;
+          continue; // Simulate QUIC datagram loss on the first terminal broadcast!
+        }
+        if (pkt.recipients === 'all' || pkt.recipients.includes(human.seatId)) {
+          binListeners.forEach((cb) => cb(new Uint8Array(pkt.bytes)));
+        }
+      }
+    },
+    onMessage(cb) { msgListeners.push(cb); return () => {}; },
+    onBinary(cb) { binListeners.push(cb); return () => {}; },
+  };
+
+  const app = createMobaWebApp({ bridge, window: null, document: null, renderer: null, disableLoops: true });
+  app.sendAction('join_team', { team: 'blue', heroClass: 'marksman', slotIndex: 0 });
+  app.sendAction('start_match', {});
+
+  const state = runtime.getState();
+  state.structures[6].hp = 0;
+  state.structures[4].hp = 40;
+  state.heroes[0].x = 98;
+  state.heroes[0].y = 98;
+  state.heroes[0].aimX = 106;
+  state.heroes[0].aimY = 106;
+  state.heroes[0].inputFlags = 1;
+  for (let i = 0; i < 60 && state.phase === 'playing'; i++) runtime.binaryTick(new Uint8Array(0));
+  assert.equal(state.phase, 'ended');
+
+  // First client input triggers the room-wide terminal broadcast — simulated as DROPPED
+  clock = Date.now();
+  app.sendInputDatagram();
+  assert.equal(lastRecipients, 'all');
+  assert.equal(app.getView()?.phase, 'playing', 'Client has not received the dropped first terminal frame yet');
+
+  // Next client input receives a single-seat unicast ended snapshot and immediately transitions to ended!
+  app.sendInputDatagram();
+  assert.deepEqual(lastRecipients, [human.seatId], 'Loss-recovery reply must unicast only to the requesting seat');
+  assert.equal(app.getView()?.phase, 'ended', 'Client must recover into ended victory state on next input');
+  assert.equal(app.getView()?.winner, 'blue');
+
   app.destroy();
 });
